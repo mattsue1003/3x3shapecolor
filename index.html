@@ -1,0 +1,718 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>大腦體操 - 九宮格形色排排樂</title>
+    
+    <!-- 引入 PDF 轉換套件 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+
+    <style>
+        :root {
+            --primary-color: #059669; /* Emerald 600 */
+            --primary-hover: #047857; /* Emerald 700 */
+            --dark-color: #064e3b;    /* Emerald 900 */
+            --bg-color: #f0fdf4;      /* Emerald 50 */
+            --accent-color: #ea580c;  /* Orange 600 */
+            --card-bg: #ffffff;
+            
+            /* 牌卡顏色 */
+            --c-red: #ef4444;
+            --c-blue: #3b82f6;
+            --c-green: #22c55e;
+        }
+
+        *, *::before, *::after {
+            box-sizing: border-box;
+        }
+
+        body { 
+            font-family: "PingFang TC", "Microsoft JhengHei", Arial, sans-serif; 
+            background: var(--bg-color); 
+            margin: 0; 
+            padding: 0;
+            color: #334155;
+            -webkit-font-smoothing: antialiased; 
+        }
+        
+        .top-banner { background: var(--primary-color); height: 5px; width: 100%; }
+
+        /* --- 控制面板 --- */
+        .controls-wrapper {
+            padding: 0 15px; 
+        }
+
+        .controls {
+            background: white; 
+            padding: 24px 30px; 
+            border-radius: 0 0 20px 20px; 
+            box-shadow: 0 10px 30px rgba(6, 78, 59, 0.08);
+            max-width: 950px; 
+            margin: 0 auto 24px auto; 
+        }
+        
+        .controls h2 { margin: 0 0 12px 0; color: var(--dark-color); font-size: 1.6rem; display: flex; align-items: center; gap: 8px;}
+
+        .designer-info {
+            background: #d1fae5; padding: 14px 18px; border-radius: 10px; font-size: 0.95rem;
+            color: #065f46; margin-bottom: 24px; border-left: 5px solid var(--primary-color);
+            line-height: 1.6;
+        }
+
+        .control-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); }
+        .control-group { display: flex; flex-direction: column; }
+        label { font-weight: bold; margin-bottom: 8px; color: #475569; font-size: 0.95rem; }
+        input, select { 
+            padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; 
+            background-color: #f8fafc; transition: all 0.2s;
+            appearance: none; -webkit-appearance: none;
+        }
+        input:focus, select:focus { 
+            outline: none; border-color: var(--primary-color); background-color: #fff;
+            box-shadow: 0 0 0 3px rgba(5, 150, 105, 0.15); 
+        }
+
+        .btn-group { grid-column: 1 / -1; display: flex; gap: 12px; margin-top: 15px; flex-wrap: wrap; }
+        button { 
+            flex: 1; min-width: 140px; padding: 15px; border: none; border-radius: 10px; 
+            font-size: 16px; font-weight: bold; cursor: pointer; color: white; 
+            transition: all 0.2s ease; display: flex; justify-content: center; align-items: center; gap: 8px;
+        }
+        button:hover { filter: brightness(1.1); transform: translateY(-2px); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        button:active { transform: translateY(0); filter: brightness(0.9); } 
+        
+        .gen-btn { background: var(--primary-color); color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,0.2);}
+        .print-btn { background: #475569; }
+        .pdf-btn { background: #ea580c; }
+
+        #msgBox {
+            display: none; padding: 14px; border-radius: 10px; margin-bottom: 20px;
+            text-align: center; font-weight: bold; font-size: 16px;
+            animation: fadeIn 0.3s ease;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+
+        #loadingOverlay {
+            display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(255, 255, 255, 0.85); z-index: 9999; 
+            backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+            justify-content: center; align-items: center; flex-direction: column;
+        }
+        .spinner {
+            border: 6px solid #d1fae5; border-top: 6px solid var(--primary-color);
+            border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+
+        /* --- 響應式 A4 預覽區 --- */
+        .preview-area { width: 100%; overflow-x: hidden; display: flex; flex-direction: column; align-items: center; padding-bottom: 50px; }
+        .sheet-scaler { transform-origin: top center; margin-bottom: 25px; transition: transform 0.2s ease; }
+
+        .sheet {
+            background: white; 
+            width: 210mm; 
+            height: 297mm; 
+            padding: 10mm 12mm; 
+            box-sizing: border-box; 
+            box-shadow: 0 10px 40px rgba(0,0,0,0.12); 
+            display: flex; 
+            flex-direction: column; 
+            position: relative;
+        }
+
+        .sheet-header { border-bottom: 3px double var(--primary-color); padding-bottom: 4px; margin-bottom: 12px; }
+        .sheet-title { text-align: center; font-size: 18pt; font-weight: 900; color: #0f172a; margin-bottom: 4px; letter-spacing: 2px; }
+        .sheet-info { display: flex; justify-content: space-between; font-size: 10pt; font-weight: bold; color: #334155; }
+
+        /* --- 數字實體牌卡網格 (3x3 正方形版本) --- */
+        .number-cards-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr); 
+            grid-template-rows: repeat(3, auto);
+            gap: 15px;
+            flex-grow: 1;
+            align-content: center; 
+        }
+
+        .num-card-large {
+            aspect-ratio: 1 / 1; 
+            border: 3px dashed #94a3b8;
+            border-radius: 16px;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            background: #ffffff;
+            box-shadow: 2px 2px 8px rgba(0,0,0,0.05);
+            position: relative;
+            font-size: 120px;
+            line-height: 1;
+            /* 讓圖形置中 */
+            text-align: center;
+        }
+
+        .num-card-large::after {
+            content: "✂️ 剪下此卡";
+            position: absolute;
+            bottom: 10px;
+            font-size: 11pt;
+            color: #94a3b8;
+            font-weight: bold;
+        }
+
+        /* --- 橫式題目卡網格系統 (2x4 排列) --- */
+        .question-cards-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            grid-template-rows: repeat(4, 1fr);
+            gap: 15px;
+            flex-grow: 1;
+            min-height: 0;
+        }
+
+        /* 單張題卡設計 */
+        .q-card {
+            border: 2px solid #94a3b8;
+            border-radius: 12px;
+            padding: 10px;
+            display: flex;
+            flex-direction: column;
+            background: #ffffff;
+            position: relative;
+            overflow: hidden;
+        }
+
+        .q-card-header {
+            font-size: 11pt;
+            font-weight: bold;
+            color: #475569;
+            margin-bottom: 6px;
+            border-bottom: 1px solid #e2e8f0;
+            padding-bottom: 4px;
+        }
+
+        /* 題目九宮格容器 */
+        .q-grid-container {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            gap: 6px;
+            flex-grow: 1;
+            margin: 0 auto;
+            aspect-ratio: 1 / 1;
+            max-height: 100%;
+        }
+
+        /* 文字線索容器 */
+        .q-text-container {
+            flex-grow: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            padding: 0 5px;
+        }
+
+        .q-clue {
+            font-size: 11pt;
+            font-weight: bold;
+            color: #1e293b;
+            margin-bottom: 4px;
+            line-height: 1.3;
+        }
+
+        /* 題卡內的小單元格 */
+        .cell {
+            border: 2px solid #cbd5e1;
+            border-radius: 8px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 38px;
+            background: #f8fafc;
+            line-height: 1;
+        }
+        
+        .cell.empty {
+            border: 2px dashed #94a3b8;
+            background: #ffffff;
+        }
+
+        .cell.answer-cell {
+            background: #fdf2f8;
+            border-color: #fbcfe8;
+        }
+
+        .sheet-footer { 
+            display: flex; justify-content: space-between; font-size: 8.5pt; color: #64748b; 
+            margin-top: 12px; padding-top: 6px; border-top: 1px solid #e2e8f0;
+        }
+
+        #hidden-capture { position: fixed; left: -5000px; width: 210mm; }
+
+        @media screen and (max-width: 768px) {
+            .controls { padding: 20px 15px; border-radius: 0 0 16px 16px; }
+            .controls h2 { font-size: 1.4rem; }
+            .designer-info { font-size: 0.9rem; padding: 12px 14px; margin-bottom: 18px; }
+            .btn-group { flex-direction: column; gap: 10px; }
+            button { width: 100%; padding: 14px; }
+            .preview-area { padding-bottom: 30px; }
+        }
+
+        @media print {
+            .no-print { display: none !important; }
+            body { background: white; margin: 0; padding: 0;}
+            .sheet-scaler { transform: none !important; height: auto !important; margin: 0; transition: none; }
+            .sheet { box-shadow: none; page-break-after: always; padding: 10mm 12mm; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="top-banner no-print"></div>
+
+<div class="controls-wrapper no-print">
+    <div class="controls">
+        <h2>🧩 九宮格形色排排樂</h2>
+        <div style="font-weight: bold; margin-bottom: 12px; font-size: 1.05rem;">
+            <span style="color: var(--primary-color);">設計者：愛迪樂 鍾孟修 職能治療師</span>
+        </div>
+        <div class="designer-info">
+            <b>遊戲準備：</b>列印第一頁並剪下，即獲得 9 張不重複的「形色牌卡」(3種顏色 × 3種形狀)。<br>
+            <b>模式一【空間對應】：</b>觀察題卡上的九宮格，快速將手上的實體牌卡排成一模一樣的位置！<br>
+            <b>模式二【形色數獨】：</b>挑戰大腦邏輯！依照數獨規則：<b>「每一橫排、每一直行的『顏色』和『形狀』都不能重複」</b>，推敲出空白處的正確牌卡。<br>
+            <b>模式三【文字推理】：</b>沒有圖形，只有文字！依照文字敘述的線索，逐步找出每張牌正確的位置。
+        </div>
+
+        <div id="msgBox"></div>
+
+        <div class="control-grid">
+            <div class="control-group">
+                <label>📄 產生「玩家配件牌卡」套數</label>
+                <input type="number" id="pageCount" value="1" min="1" max="10">
+            </div>
+            <div class="control-group">
+                <label>🎮 選擇題目生成模式</label>
+                <select id="modeSelect">
+                    <option value="mode1">👁️ 模式一：空間對應 (看圖排位)</option>
+                    <option value="mode2">🧠 模式二：形色數獨 (圖形線索)</option>
+                    <option value="mode3">📝 模式三：文字推理 (文字線索)</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>🔢 產生題目數量</label>
+                <select id="questionCount">
+                    <option value="8">8 題 (1張 A4)</option>
+                    <option value="16" selected>16 題 (2張 A4)</option>
+                    <option value="32">32 題 (4張 A4)</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="btn-group">
+            <button class="gen-btn" onclick="startGeneration()">✨ 產生題目與牌卡</button>
+            <button class="print-btn" onclick="window.print()">🖨️ 直接列印 (電腦推薦)</button>
+            <button class="pdf-btn" id="pdfBtn" onclick="downloadPDF()">📱 下載 PDF</button>
+        </div>
+    </div>
+</div>
+
+<div id="loadingOverlay">
+    <div class="spinner"></div>
+    <div style="margin-top: 24px; font-weight: bold; font-size: 18px; color: var(--dark-color); text-align: center; padding: 0 20px;" id="loadingText">正在運算圖形邏輯與排版...</div>
+</div>
+
+<div class="preview-area" id="output"></div>
+<div id="hidden-capture"></div>
+
+<script>
+    // --- 核心資料定義 ---
+    const COLORS = [
+        { id: 'R', hex: '#ef4444', name: '紅色' }, 
+        { id: 'B', hex: '#3b82f6', name: '藍色' }, 
+        { id: 'G', hex: '#22c55e', name: '綠色' }  
+    ];
+    const SHAPES = [
+        { id: 'C', char: '●', name: '圓形' },
+        { id: 'S', char: '■', name: '正方形' },
+        { id: 'T', char: '▲', name: '三角形' }
+    ];
+
+    // 取得一組完整的 9 張牌卡
+    function getFullDeck() {
+        let deck = [];
+        for (let c of COLORS) {
+            for (let s of SHAPES) {
+                deck.push({ color: c, shape: s });
+            }
+        }
+        return deck;
+    }
+
+    // 陣列洗牌
+    function shuffle(array) {
+        let newArr = [...array];
+        for (let i = newArr.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [newArr[i], newArr[j]] = [newArr[j], newArr[i]];
+        }
+        return newArr;
+    }
+
+    function showMessage(text, type = 'error') {
+        const msgBox = document.getElementById('msgBox');
+        msgBox.innerText = text;
+        msgBox.style.display = 'block';
+        msgBox.style.backgroundColor = type === 'error' ? '#fee2e2' : '#d1fae5';
+        msgBox.style.color = type === 'error' ? '#b91c1c' : '#065f46';
+        setTimeout(() => msgBox.style.display = 'none', 3000);
+    }
+
+    // --- 遊戲邏輯引擎 ---
+
+    // 產生一個基礎的 Graeco-Latin Square (形色數獨解答)
+    function generateBaseGLS() {
+        let c = shuffle(COLORS);
+        let s = shuffle(SHAPES);
+        
+        // 保證每列、每行的顏色與形狀皆不重複的排列
+        // 修正：屬性名稱必須是 color 和 shape，以符合 renderCellHTML 的預期
+        let gls = [
+            { color: c[0], shape: s[0] }, { color: c[1], shape: s[1] }, { color: c[2], shape: s[2] },
+            { color: c[2], shape: s[1] }, { color: c[0], shape: s[2] }, { color: c[1], shape: s[0] },
+            { color: c[1], shape: s[2] }, { color: c[2], shape: s[0] }, { color: c[0], shape: s[1] }
+        ];
+
+        // 隨機整行或整列對調增加亂數性 (對調 0和1列 等)
+        if(Math.random() > 0.5) {
+            // Swap row 1 & 2
+            let temp = [gls[0], gls[1], gls[2]];
+            gls[0] = gls[3]; gls[1] = gls[4]; gls[2] = gls[5];
+            gls[3] = temp[0]; gls[4] = temp[1]; gls[5] = temp[2];
+        }
+        if(Math.random() > 0.5) {
+             // Swap col 1 & 2
+             for(let r=0; r<3; r++) {
+                 let temp = gls[r*3];
+                 gls[r*3] = gls[r*3+1];
+                 gls[r*3+1] = temp;
+             }
+        }
+        return gls;
+    }
+
+    // 文字線索的題庫生成器 (保證合乎邏輯的範本)
+    const textTemplates = [
+        // 題型一：以橫排、直行為主的線索
+        function() {
+            let c = shuffle(COLORS);
+            let s = shuffle(SHAPES);
+            // 修正：屬性名稱必須是 color 和 shape
+            let board = [
+                {color: c[0], shape: s[0]}, {color: c[0], shape: s[1]}, {color: c[0], shape: s[2]},
+                {color: c[1], shape: s[0]}, {color: c[1], shape: s[1]}, {color: c[1], shape: s[2]},
+                {color: c[2], shape: s[0]}, {color: c[2], shape: s[1]}, {color: c[2], shape: s[2]}
+            ];
+            let clues = [
+                `🔸 第一排的三張牌都是${c[0].name}。`,
+                `🔸 第三排的三張牌都是${c[2].name}。`,
+                `🔸 左邊第一直行全部都是${s[0].name}。`,
+                `🔸 右邊第一直行全部都是${s[2].name}。`,
+                `🔸 正中間的牌卡是${c[1].name}${s[1].name}。`
+            ];
+            return { type: 'text', board, clues, title: '文字推理 - 方位陣列' };
+        },
+        // 題型二：數獨邏輯的文字版
+        function() {
+            let gls = generateBaseGLS();
+            let clues = [
+                `🔸 每一橫排、每一直行，【顏色】都不重複。`,
+                `🔸 每一橫排、每一直行，【形狀】都不重複。`,
+                `🔸 左上角的牌是 ${gls[0].color.name}${gls[0].shape.name}。`,
+                `🔸 右下角的牌是 ${gls[8].color.name}${gls[8].shape.name}。`,
+                `🔸 正中間的牌是 ${gls[4].color.name}${gls[4].shape.name}。`,
+                `🔸 右上角的牌是 ${gls[2].color.name}。左下角的牌是 ${gls[6].shape.name}。`
+            ];
+            return { type: 'text', board: gls, clues, title: '文字推理 - 形色數獨' };
+        }
+    ];
+
+    // --- 生成題目陣列 ---
+    function generatePuzzles(mode, count) {
+        let puzzles = [];
+        for (let i = 0; i < count; i++) {
+            let currentMode = mode;
+
+            if (currentMode === 'mode1') {
+                // 模式一：直接隨機排
+                puzzles.push({
+                    id: i + 1,
+                    type: 'visual',
+                    title: '模式一：空間對應',
+                    desc: '請將實體牌卡排成與下方完全相同的圖案位置。',
+                    board: shuffle(getFullDeck()), 
+                    answer: null // 題目即解答
+                });
+            } 
+            else if (currentMode === 'mode2') {
+                // 模式二：形色數獨
+                let ans = generateBaseGLS();
+                // 隨機挑選 4 個位置顯示 (其他隱藏)
+                let visibleIndices = shuffle([0,1,2,3,4,5,6,7,8]).slice(0, 4);
+                let board = ans.map((cell, idx) => visibleIndices.includes(idx) ? cell : null);
+                
+                puzzles.push({
+                    id: i + 1,
+                    type: 'sudoku',
+                    title: '模式二：形色數獨',
+                    desc: '每一橫排、每一直行，【顏色】與【形狀】都不能重複！',
+                    board: board,
+                    answer: ans
+                });
+            }
+            else if (currentMode === 'mode3') {
+                // 模式三：文字推理
+                let generator = textTemplates[i % textTemplates.length];
+                let pData = generator();
+                
+                puzzles.push({
+                    id: i + 1,
+                    type: 'text',
+                    title: '模式三：' + pData.title,
+                    desc: '請依照下列線索，將牌卡擺放在正確的位置：',
+                    clues: pData.clues,
+                    answer: pData.board
+                });
+            }
+        }
+        return puzzles;
+    }
+
+    // --- UI 渲染邏輯 ---
+
+    async function startGeneration() {
+        const accessoryPages = parseInt(document.getElementById('pageCount').value) || 1;
+        const qCount = parseInt(document.getElementById('questionCount').value);
+        const mode = document.getElementById('modeSelect').value;
+        const output = document.getElementById('output');
+        const overlay = document.getElementById('loadingOverlay');
+        
+        output.innerHTML = '';
+        overlay.style.display = 'flex';
+
+        await new Promise(resolve => setTimeout(resolve, 50));
+
+        try {
+            // 1. 產生配件頁
+            for (let i = 0; i < accessoryPages; i++) {
+                output.appendChild(renderAccessoryPage(i + 1));
+            }
+
+            // 2. 產生題目與解答
+            const puzzles = generatePuzzles(mode, qCount);
+            const puzzlesPerPage = 8; // 每頁 8 題 (2x4)
+            const totalPages = Math.ceil(puzzles.length / puzzlesPerPage);
+
+            let answerPagesData = []; // 暫存需要印解答的題目
+
+            for (let p = 0; p < totalPages; p++) {
+                let pagePuzzles = puzzles.slice(p * puzzlesPerPage, (p + 1) * puzzlesPerPage);
+                output.appendChild(renderQuestionPage(pagePuzzles, p + 1, false));
+                
+                // 收集需要解答的題目 (模式二和模式三)
+                let needsAnswer = pagePuzzles.filter(pz => pz.type === 'sudoku' || pz.type === 'text');
+                if (needsAnswer.length > 0) {
+                    answerPagesData.push({ pageNum: p + 1, puzzles: needsAnswer });
+                }
+            }
+
+            // 3. 產生解答頁面
+            for (let aPage of answerPagesData) {
+                 output.appendChild(renderQuestionPage(aPage.puzzles, aPage.pageNum, true));
+            }
+            
+            setTimeout(() => {
+                updateScale();
+                showMessage(`✨ 成功產生 ${accessoryPages} 套牌卡與 ${qCount} 道關卡！`, "success");
+                overlay.style.display = 'none';
+            }, 100);
+
+        } catch (error) {
+            console.error(error);
+            showMessage("產生過程發生錯誤，請重試。", "error");
+            overlay.style.display = 'none';
+        } 
+    }
+
+    function renderCellHTML(cellData, isAnswer = false) {
+        if (!cellData) return `<div class="cell empty"></div>`;
+        return `<div class="cell ${isAnswer ? 'answer-cell' : ''}" style="color: ${cellData.color.hex};">${cellData.shape.char}</div>`;
+    }
+
+    // 渲染第一頁：配件 (9張牌)
+    function renderAccessoryPage(pageNum) {
+        const scaler = document.createElement('div');
+        scaler.className = 'sheet-scaler';
+        const sheet = document.createElement('div');
+        sheet.className = 'sheet';
+
+        const deck = getFullDeck();
+        const cardsHTML = deck.map(card => `
+            <div class="num-card-large" style="color: ${card.color.hex};">
+                ${card.shape.char}
+            </div>
+        `).join('');
+
+        sheet.innerHTML = `
+            <div class="sheet-header">
+                <div class="sheet-title">大腦體操 - 玩家形色牌卡 (9張)</div>
+                <div class="sheet-info">
+                    <span>✂️ 請沿虛線剪下。每位玩家剛好只需要「1套」即可遊玩。</span>
+                </div>
+            </div>
+            <div class="number-cards-grid">
+                ${cardsHTML}
+            </div>
+            <div class="sheet-footer">
+                <span>配件卷 - 第 ${pageNum} 套</span>
+                <span>設計者：愛迪樂 鍾孟修 職能治療師</span>
+            </div>
+        `;
+        scaler.appendChild(sheet);
+        return scaler;
+    }
+
+    // 渲染題目卡或解答卡頁面
+    function renderQuestionPage(puzzles, pageNum, isAnswerPage) {
+        const scaler = document.createElement('div');
+        scaler.className = 'sheet-scaler';
+        const sheet = document.createElement('div');
+        sheet.className = 'sheet';
+
+        const cardsHTML = puzzles.map(pz => {
+            let innerHTML = '';
+            let headerStyle = isAnswerPage ? 'background: #fdf2f8; color: #db2777;' : 'background: #f8fafc;';
+            let titleText = isAnswerPage ? `💡 第 ${pz.id} 題解答` : `📝 第 ${pz.id} 題 - ${pz.title}`;
+
+            // 如果是解答頁面
+            if (isAnswerPage) {
+                let gridHTML = pz.answer.map(cell => renderCellHTML(cell, true)).join('');
+                innerHTML = `<div class="q-grid-container">${gridHTML}</div>`;
+            } 
+            // 如果是題目頁面
+            else {
+                if (pz.type === 'visual' || pz.type === 'sudoku') {
+                    let gridHTML = pz.board.map(cell => renderCellHTML(cell)).join('');
+                    innerHTML = `<div class="q-grid-container">${gridHTML}</div>`;
+                } 
+                else if (pz.type === 'text') {
+                    let cluesHTML = pz.clues.map(c => `<div class="q-clue">${c}</div>`).join('');
+                    innerHTML = `<div class="q-text-container">${cluesHTML}</div>`;
+                }
+            }
+
+            return `
+                <div class="q-card">
+                    <div class="q-card-header" style="${headerStyle}">
+                        ${titleText}
+                    </div>
+                    ${!isAnswerPage ? `<div style="font-size: 9pt; color: #64748b; margin-bottom: 4px; line-height: 1.2;">${pz.desc}</div>` : ''}
+                    ${innerHTML}
+                </div>
+            `;
+        }).join('');
+
+        let pageTitle = isAnswerPage ? `大腦體操 - 題目解答卡` : `大腦體操 - 玩家任務卡`;
+
+        sheet.innerHTML = `
+            <div class="sheet-header">
+                <div class="sheet-title">${pageTitle}</div>
+            </div>
+            <div class="question-cards-grid">
+                ${cardsHTML}
+            </div>
+            <div class="sheet-footer">
+                <span>${isAnswerPage ? '解答卷' : '任務卷'} - 第 ${pageNum} 頁</span> 
+                <span>設計者：愛迪樂 鍾孟修 職能治療師</span>
+            </div>
+        `;
+        scaler.appendChild(sheet);
+        return scaler;
+    }
+
+    function updateScale() {
+        const previewArea = document.querySelector('.preview-area');
+        if (!previewArea) return;
+        
+        const isMobile = window.innerWidth <= 768;
+        const paddingOffset = isMobile ? 30 : 50; 
+        const containerWidth = previewArea.clientWidth - paddingOffset;
+        
+        const scalers = document.querySelectorAll('.sheet-scaler');
+        if (scalers.length === 0) return;
+        
+        const sheetWidth = 210 * 3.7795; // A4 pixel width @ 96dpi
+        let scale = containerWidth / sheetWidth;
+        if (scale > 1) scale = 1; 
+        
+        scalers.forEach(s => {
+            s.style.transform = `scale(${scale})`;
+            s.style.height = (297 * 3.7795 * scale) + "px";
+        });
+    }
+
+    async function downloadPDF() {
+        const { jsPDF } = window.jspdf;
+        const btn = document.getElementById('pdfBtn');
+        const sheets = document.querySelectorAll('.sheet');
+        const hidden = document.getElementById('hidden-capture');
+        
+        if (sheets.length === 0) {
+            showMessage("請先點擊「產生題目」再下載 PDF", "error");
+            return;
+        }
+        
+        btn.disabled = true;
+        document.getElementById('loadingOverlay').style.display = 'flex';
+        document.getElementById('loadingText').innerText = "正在為您繪製高畫質 PDF，這可能需要幾秒鐘...";
+
+        try {
+            await new Promise(resolve => setTimeout(resolve, 50)); 
+            
+            const pdf = new jsPDF('p', 'mm', 'a4');
+            for (let i = 0; i < sheets.length; i++) {
+                const clone = sheets[i].cloneNode(true);
+                clone.style.transform = "none";
+                hidden.appendChild(clone);
+                
+                const canvas = await html2canvas(clone, { scale: 2, useCORS: true, logging: false }); 
+                hidden.removeChild(clone);
+                
+                const imgData = canvas.toDataURL('image/jpeg', 0.85);
+                if (i > 0) pdf.addPage();
+                pdf.addImage(imgData, 'JPEG', 0, 0, 210, 297);
+            }
+            pdf.save('大腦體操_九宮格形色排排樂.pdf');
+            showMessage("✅ PDF 下載完成！", "success");
+        } catch (e) {
+            console.error(e);
+            showMessage("轉換 PDF 時發生錯誤。建議使用瀏覽器的「直接列印 -> 另存 PDF」。", "error");
+        } finally {
+            btn.disabled = false;
+            document.getElementById('loadingOverlay').style.display = 'none';
+        }
+    }
+
+    window.addEventListener('resize', () => {
+        requestAnimationFrame(updateScale);
+    });
+    
+    // 初始化產生
+    window.onload = () => {
+        startGeneration();
+    };
+</script>
+
+</body>
+</html>
